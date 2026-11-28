@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172554">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ゲーム時間銀行">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>ゲーム時間銀行</title>
+<style>
+:root{--navy:#172554;--blue:#2563eb;--green:#15803d;--red:#b91c1c;--bg:#f3f5f9;--card:#fff;--muted:#64748b;--line:#e2e8f0;--radius:18px}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:#172033;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{background:var(--navy);color:white;padding:18px 18px 20px;position:sticky;top:0;z-index:5}
+header .sub{font-size:12px;opacity:.75} header h1{font-size:21px;margin:3px 0 0}
+main{max-width:620px;margin:auto;padding:16px 14px 36px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:0 0 16px}
+.tab{border:0;background:#e2e8f0;color:#334155;padding:11px 4px;border-radius:12px;font-size:12px;font-weight:700}
+.tab.active{background:var(--navy);color:#fff}
+.panel{display:none}.panel.active{display:block}
+.card{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:13px;box-shadow:0 2px 9px #0f172a0b}
+.card h2{font-size:16px;margin:0 0 12px}
+.balance-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.balance{background:#f8fafc;border:1px solid var(--line);border-radius:15px;padding:14px}
+.balance .name{font-size:13px;color:var(--muted);font-weight:700}
+.balance .time{font-size:27px;font-weight:800;letter-spacing:-1px;margin:5px 0;color:var(--green)}
+.balance .unit{font-size:11px;color:var(--muted)}
+label{display:block;font-size:13px;font-weight:700;margin:12px 0 6px}
+input,select,textarea{width:100%;font:inherit;padding:12px;border:1px solid #cbd5e1;border-radius:11px;background:white;color:#172033;min-height:45px}
+button{font:inherit;cursor:pointer}
+.btn{border:0;border-radius:12px;padding:13px 15px;font-weight:750;width:100%;margin-top:12px}
+.primary{background:var(--blue);color:#fff}.green{background:var(--green);color:#fff}.danger{background:#fee2e2;color:var(--red)}.secondary{background:#e2e8f0;color:#1e293b}
+.row{display:flex;gap:9px;align-items:center}.row>*{flex:1}
+.small{font-size:12px;color:var(--muted);line-height:1.55}
+.pill{display:inline-block;border-radius:999px;background:#dbeafe;color:#1d4ed8;padding:4px 9px;font-size:11px;font-weight:700}
+.history-item,.chore-item{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.history-item:last-child,.chore-item:last-child{border-bottom:0}
+.amount.plus{color:var(--green);font-weight:800}.amount.minus{color:var(--red);font-weight:800}
+.item-title{font-size:14px;font-weight:700}.item-meta{font-size:11px;color:var(--muted);margin-top:3px}
+.iconbtn{border:0;background:#f1f5f9;border-radius:9px;padding:8px 10px;color:#334155}
+.empty{text-align:center;padding:24px 10px;color:var(--muted);font-size:13px}
+.notice{background:#eff6ff;color:#1e40af;padding:12px;border-radius:12px;font-size:12px;line-height:1.55;margin-bottom:13px}
+hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+footer{text-align:center;color:#94a3b8;font-size:11px;padding:10px}
+@media(max-width:360px){.balance .time{font-size:23px}.tab{font-size:11px}}
+</style>
+</head>
+<body>
+<header><div class="sub">FAMILY GAME TIME MANAGER</div><h1>🎮 ゲーム時間銀行</h1></header>
+<main>
+<div class="tabs">
+<button class="tab active" data-tab="home">残高</button>
+<button class="tab" data-tab="add">お手伝い</button>
+<button class="tab" data-tab="use">使用登録</button>
+<button class="tab" data-tab="history">履歴・設定</button>
+</div>
+
+<section id="home" class="panel active">
+<div class="notice">お手伝いの報告を受けたら「お手伝い」から登録。ゲーム時間を設定した後は「使用登録」から減算します。</div>
+<div class="card"><h2>現在のゲーム時間</h2><div class="balance-grid" id="balances"></div></div>
+<div class="card"><h2>最近の記録</h2><div id="recent"></div></div>
+</section>
+
+<section id="add" class="panel">
+<div class="card">
+<h2>お手伝いを登録・時間を加算</h2>
+<p class="small">子供から口頭で報告を受けた後、親が登録してください。登録すると残高にすぐ反映されます。</p>
+<label>子供</label><select id="addChild"></select>
+<label>お手伝い</label><select id="choreSelect"></select>
+<label>加算時間</label><select id="addHours"></select>
+<label>日付</label><input id="addDate" type="date">
+<button class="btn green" id="addBtn">登録して時間を加算</button>
+</div>
+<div class="card"><h2>お手伝いメニュー</h2><div id="choreList"></div><hr>
+<h2>メニューを追加</h2>
+<label>お手伝いの名前</label><input id="newChore" placeholder="例：お風呂掃除">
+<label>標準の獲得時間</label><select id="newChoreHours"></select>
+<button class="btn primary" id="newChoreBtn">メニューを追加</button>
+<p class="small">登録済みメニューの標準時間は、登録時に変更できます。</p>
+</div>
+</section>
+
+<section id="use" class="panel">
+<div class="card">
+<h2>ゲーム使用時間を登録・減算</h2>
+<p class="small">SwitchまたはPlayStationの管理アプリで時間を設定した後、ここで使用時間を記録します。</p>
+<label>子供</label><select id="useChild"></select>
+<div class="row"><div><label>ゲーム機</label><select id="platform"><option>Switch</option><option>PlayStation</option></select></div><div><label>使用時間</label><select id="useHours"></select></div></div>
+<label>利用日</label><input id="useDate" type="date">
+<label>メモ（任意）</label><input id="useMemo" placeholder="例：休日のゲーム">
+<button class="btn primary" id="useBtn">使用時間を登録して減算</button>
+<div id="useBalance" class="small" style="margin-top:10px"></div>
+</div>
+</section>
+
+<section id="history" class="panel">
+<div class="card"><h2>時間の履歴</h2>
+<div class="row"><select id="historyChild"><option value="all">全員</option></select><select id="historyType"><option value="all">すべて</option><option value="add">加算のみ</option><option value="use">使用のみ</option></select></div>
+<div id="historyList"></div></div>
+<div class="card"><h2>子供の名前</h2>
+<label>子供A</label><input id="child0" maxlength="20">
+<label>子供B</label><input id="child1" maxlength="20">
+<button class="btn primary" id="saveNames">名前を保存</button>
+<hr><h2>データ管理</h2>
+<p class="small">この試作版のデータは、このiPhoneのブラウザ内に保存されます。Safariの履歴やWebサイトデータを消去すると、記録が消える可能性があります。</p>
+<div class="row"><button class="btn secondary" id="exportBtn">バックアップ出力</button><button class="btn secondary" id="importBtn">復元</button></div>
+<input id="importFile" type="file" accept="application/json" hidden>
+<button class="btn danger" id="resetBtn">すべてのデータを初期化</button>
+</div>
+</section>
+<footer>ゲーム時間銀行・試作版 1.0</footer>
+</main>
+<script>
+const KEY='gameTimeBank_v1';
+const today=()=>new Date().toLocaleDateString('sv-SE');
+const defaults=()=>({children:['子供A','子供B'],chores:[{id:1,name:'ベッドを整える',hours:0.25},{id:2,name:'食器を片付ける',hours:0.5},{id:3,name:'掃除機をかける',hours:0.5},{id:4,name:'お風呂掃除',hours:0.5}],transactions:[],nextId:5});
+let data;
+try{data=JSON.parse(localStorage.getItem(KEY))||defaults()}catch(e){data=defaults()}
+function save(){localStorage.setItem(KEY,JSON.stringify(data));render()}
+function fmt(h){let mins=Math.round(h*60);return `${Math.floor(mins/60)}時間${String(mins%60).padStart(2,'0')}分`}
+function options(el,includeAll=false){el.innerHTML='';data.children.forEach((n,i)=>el.add(new Option(n,String(i))))}
+function hourOptions(el){el.innerHTML='';for(let n=1;n<=32;n++){let h=n*.25;el.add(new Option(`${h.toFixed(2).replace(/0+$/,'').replace(/\.$/,'')}時間（${Math.round(h*60)}分）`,h.toFixed(2)))}}
+function balance(i){return data.transactions.filter(t=>t.child===i).reduce((s,t)=>s+(t.type==='add'?t.hours:-t.hours),0)}
+function dateLabel(d){return d||''}
+function tx(type,child,hours,date,title,extra=''){data.transactions.unshift({id:data.nextId++,type,child,hours,date,title,extra,created:new Date().toISOString()});save()}
+function render(){
+ options(document.getElementById('addChild'));options(document.getElementById('useChild'));
+ let hc=document.getElementById('historyChild'),old=hc.value;hc.innerHTML='<option value="all">全員</option>';data.children.forEach((n,i)=>hc.add(new Option(n,String(i))));hc.value=old||'all';
+ document.getElementById('child0').value=data.children[0];document.getElementById('child1').value=data.children[1];
+ let cs=document.getElementById('choreSelect');cs.innerHTML='';data.chores.forEach(c=>cs.add(new Option(`${c.name}（標準 ${c.hours.toFixed(2)}h）`,c.id)));
+ document.getElementById('balances').innerHTML=data.children.map((n,i)=>`<div class="balance"><div class="name">${esc(n)}</div><div class="time">${fmt(balance(i))}</div><div class="unit">Switch・PS共通</div></div>`).join('');
+ let recent=data.transactions.slice(0,4);document.getElementById('recent').innerHTML=recent.length?recent.map(txHtml).join(''):'<div class="empty">まだ記録がありません</div>';
+ document.getElementById('choreList').innerHTML=data.chores.length?data.chores.map(c=>`<div class="chore-item"><div><div class="item-title">${esc(c.name)}</div><div class="item-meta">標準 ${c.hours.toFixed(2)}時間</div></div><button class="iconbtn" onclick="editChore(${c.id})">編集</button><button class="iconbtn" onclick="deleteChore(${c.id})">削除</button></div>`).join(''):'<div class="empty">メニューがありません</div>';
+ renderHistory();updateUseBalance();
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function txHtml(t){return `<div class="history-item"><div><div class="item-title">${esc(data.children[t.child]||'不明')}・${esc(t.title)}</div><div class="item-meta">${dateLabel(t.date)} ${t.extra? '・'+esc(t.extra):''}</div></div><div class="amount ${t.type==='add'?'plus':'minus'}">${t.type==='add'?'+':'−'}${t.hours.toFixed(2)}h</div></div>`}
+function renderHistory(){let c=document.getElementById('historyChild').value,typ=document.getElementById('historyType').value;let arr=data.transactions.filter(t=>(c==='all'||String(t.child)===c)&&(typ==='all'||t.type===typ));document.getElementById('historyList').innerHTML=arr.length?arr.map(t=>txHtml(t)+`<div style="text-align:right;margin-top:-5px;margin-bottom:7px"><button class="iconbtn" onclick="reverseTx(${t.id})">訂正（取り消し）</button></div>`).join(''):'<div class="empty">該当する履歴はありません</div>'}
+function updateUseBalance(){let i=Number(document.getElementById('useChild').value||0);document.getElementById('useBalance').textContent=`現在の残高：${fmt(balance(i))}`;let b=document.getElementById('useBtn');b.disabled=balance(i)<.25;b.style.opacity=b.disabled?.5:1}
+window.editChore=id=>{let c=data.chores.find(x=>x.id===id);if(!c)return;let n=prompt('お手伝いの名前',c.name);if(n===null)return;if(!n.trim())return alert('名前を入力してください');let h=prompt('標準時間（0.25時間単位。例：0.5）',c.hours);if(h===null)return;let v=Number(h);if(!Number.isFinite(v)||v<=0||Math.round(v*4)!==v*4)return alert('0.25時間単位で入力してください');c.name=n.trim();c.hours=v;save()}
+window.deleteChore=id=>{if(confirm('このお手伝いメニューを削除しますか？（過去の履歴は残ります）')){data.chores=data.chores.filter(x=>x.id!==id);save()}}
+window.reverseTx=id=>{let t=data.transactions.find(x=>x.id===id);if(!t)return;if(!confirm('この記録を取り消しますか？残高を反対方向に調整する記録を追加します。'))return;let current=balance(t.child);let delta=t.type==='add'?-t.hours:t.hours;if(current+delta<0)return alert('残高が不足するため取り消せません。先に関連する使用記録を訂正してください。');tx(t.type==='add'?'use':'add',t.child,t.hours,today(),'訂正：'+t.title,'元記録の取消');}
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===b.dataset.tab));if(b.dataset.tab==='history')renderHistory()}));
+hourOptions(document.getElementById('addHours'));hourOptions(document.getElementById('newChoreHours'));hourOptions(document.getElementById('useHours'));
+document.getElementById('addDate').value=today();document.getElementById('useDate').value=today();
+document.getElementById('choreSelect').addEventListener('change',()=>{let c=data.chores.find(x=>x.id==document.getElementById('choreSelect').value);if(c)document.getElementById('addHours').value=c.hours.toFixed(2)});
+document.getElementById('addBtn').onclick=()=>{let child=Number(document.getElementById('addChild').value),c=data.chores.find(x=>x.id==document.getElementById('choreSelect').value),h=Number(document.getElementById('addHours').value);if(!c)return alert('お手伝いメニューを登録してください');tx('add',child,h,document.getElementById('addDate').value,c.name);alert(`${data.children[child]}に${fmt(h)}を加算しました。`)};
+document.getElementById('newChoreBtn').onclick=()=>{let n=document.getElementById('newChore').value.trim(),h=Number(document.getElementById('newChoreHours').value);if(!n)return alert('お手伝いの名前を入力してください');data.chores.push({id:data.nextId++,name:n,hours:h});document.getElementById('newChore').value='';save()};
+document.getElementById('useChild').onchange=updateUseBalance;
+document.getElementById('useBtn').onclick=()=>{let i=Number(document.getElementById('useChild').value),h=Number(document.getElementById('useHours').value),platform=document.getElementById('platform').value;if(balance(i)<h)return alert('残高が不足しています');if(!confirm(`${data.children[i]}の${platform}使用時間として${fmt(h)}を減算します。よろしいですか？`))return;tx('use',i,h,document.getElementById('useDate').value,'ゲーム使用',platform+(document.getElementById('useMemo').value?'・'+document.getElementById('useMemo').value:''));document.getElementById('useMemo').value='';alert(`${fmt(h)}を減算しました。`)};
+document.getElementById('historyChild').onchange=renderHistory;document.getElementById('historyType').onchange=renderHistory;
+document.getElementById('saveNames').onclick=()=>{let a=document.getElementById('child0').value.trim(),b=document.getElementById('child1').value.trim();if(!a||!b)return alert('2人分の名前を入力してください');data.children=[a,b];save();alert('名前を保存しました')};
+document.getElementById('exportBtn').onclick=()=>{let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ゲーム時間銀行バックアップ_'+today()+'.json';a.click();URL.revokeObjectURL(a.href)};
+document.getElementById('importBtn').onclick=()=>document.getElementById('importFile').click();
+document.getElementById('importFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!d.children||!d.chores||!d.transactions)throw 0;if(confirm('現在のデータをバックアップの内容で置き換えますか？')){data=d;save();alert('復元しました')}}catch(_){alert('バックアップファイルを読み込めませんでした')}e.target.value=''};
+document.getElementById('resetBtn').onclick=()=>{if(confirm('すべての記録と設定を削除します。この操作は元に戻せません。')){data=defaults();save();alert('初期化しました')}};
+render();
+if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./service-worker.js').catch(()=>{});
+</script>
+</body></html>
