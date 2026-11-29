@@ -49,7 +49,33 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:10px}
 </head>
 <body>
 <header><div class="sub">FAMILY GAME TIME MANAGER</div><h1>🎮 ゲーム時間銀行</h1></header>
-<main>
+
+<div id="authGate" style="max-width:520px;margin:28px auto;padding:18px;">
+  <div class="card">
+    <h2 id="authTitle">ログイン</h2>
+    <p class="small">家族で共有するゲーム時間銀行です。親のアカウントでログインしてください。</p>
+    <div id="authNameWrap" style="display:none">
+      <label>表示名</label><input id="authName" maxlength="30" placeholder="例：お父さん">
+    </div>
+    <label>メールアドレス</label><input id="authEmail" type="email" autocomplete="username" placeholder="メールアドレス">
+    <label>パスワード</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="パスワード">
+    <button class="btn primary" id="authSubmit">ログイン</button>
+    <button class="btn secondary" id="authToggle">新しいアカウントを作成</button>
+    <div id="authMessage" class="small" role="status" style="margin-top:12px;white-space:pre-wrap"></div>
+    <div id="uidPanel" style="display:none;margin-top:14px;padding:12px;background:#eff6ff;border-radius:12px">
+      <b>このアカウントのUID</b>
+      <div id="authUid" style="font-size:12px;word-break:break-all;margin:6px 0"></div>
+      <button class="btn secondary" id="copyUid" type="button">UIDをコピー</button>
+      <p class="small">Firestoreのアクセス許可設定に使用します。</p>
+    </div>
+  </div>
+</div>
+
+<div id="accountBar" style="display:none;background:#e2e8f0;padding:8px 14px;font-size:12px;text-align:right">
+  <span id="accountEmail"></span>
+  <button id="logoutBtn" class="iconbtn" style="margin-left:8px">ログアウト</button>
+</div>
+<main id="appMain" style="display:none">
 <div class="tabs">
 <button class="tab active" data-tab="home">残高</button>
 <button class="tab" data-tab="add">お手伝い</button>
@@ -112,13 +138,164 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:10px}
 </section>
 <footer>ゲーム時間銀行・試作版 1.0</footer>
 </main>
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {
+  getAuth, onAuthStateChanged, createUserWithEmailAndPassword,
+  signInWithEmailAndPassword, signOut, updateProfile
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import {
+  getFirestore, doc, getDoc, runTransaction, onSnapshot, setDoc
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA32LLpMsXnIvHlNIz_Bk05qoETlW-zh0s",
+  authDomain: "game-time-bank-4c579.firebaseapp.com",
+  projectId: "game-time-bank-4c579",
+  storageBucket: "game-time-bank-4c579.firebasestorage.app",
+  messagingSenderId: "869743470077",
+  appId: "1:869743470077:web:a9585f739de890ab1b6594"
+};
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
+const FAMILY_DOC = doc(db, "families", "game-time-bank");
 const KEY='gameTimeBank_v1';
 const today=()=>new Date().toLocaleDateString('sv-SE');
 const defaults=()=>({children:['子供A','子供B'],chores:[{id:1,name:'ベッドを整える',hours:0.25},{id:2,name:'食器を片付ける',hours:0.5},{id:3,name:'掃除機をかける',hours:0.5},{id:4,name:'お風呂掃除',hours:0.5}],transactions:[],nextId:5});
 let data;
 try{data=JSON.parse(localStorage.getItem(KEY))||defaults()}catch(e){data=defaults()}
-function save(){localStorage.setItem(KEY,JSON.stringify(data));render()}
+let currentUser=null, cloudReady=false, applyingRemote=false, unsubscribeCloud=null, saveQueue=Promise.resolve();
+
+function setAuthMessage(message, isError=false){
+  const el=document.getElementById('authMessage');
+  el.textContent=message;
+  el.style.color=isError?'#b91c1c':'#334155';
+}
+function showUid(user){
+  document.getElementById('uidPanel').style.display='block';
+  document.getElementById('authUid').textContent=user.uid;
+}
+function showAuth(){
+  document.getElementById('authGate').style.display='block';
+  document.getElementById('appMain').style.display='none';
+  document.getElementById('accountBar').style.display='none';
+}
+function showApp(){
+  document.getElementById('authGate').style.display='none';
+  document.getElementById('appMain').style.display='block';
+  document.getElementById('accountBar').style.display='block';
+  document.getElementById('accountEmail').textContent=currentUser?.email||'';
+}
+function friendlyError(e){
+  const code=e?.code||'';
+  const messages={
+    'auth/email-already-in-use':'このメールアドレスは既に登録されています。ログインしてください。',
+    'auth/invalid-email':'メールアドレスの形式を確認してください。',
+    'auth/weak-password':'パスワードは6文字以上にしてください。',
+    'auth/invalid-credential':'メールアドレスまたはパスワードが違います。',
+    'auth/network-request-failed':'通信に失敗しました。ネットワークを確認してください。',
+    'permission-denied':'Firestoreのアクセス許可がありません。登録した親2人のUIDをFirestoreルールに設定してください。',
+    'firestore/permission-denied':'Firestoreのアクセス許可がありません。登録した親2人のUIDをFirestoreルールに設定してください。'
+  };
+  return messages[code] || (e?.message || '処理に失敗しました。');
+}
+let authMode='login';
+function setAuthMode(mode){
+  authMode=mode;
+  const signup=mode==='signup';
+  document.getElementById('authTitle').textContent=signup?'新規アカウント作成':'ログイン';
+  document.getElementById('authNameWrap').style.display=signup?'block':'none';
+  document.getElementById('authPassword').autocomplete=signup?'new-password':'current-password';
+  document.getElementById('authSubmit').textContent=signup?'アカウントを作成':'ログイン';
+  document.getElementById('authToggle').textContent=signup?'ログイン画面に戻る':'新しいアカウントを作成';
+  document.getElementById('uidPanel').style.display='none';
+  setAuthMessage('');
+}
+document.getElementById('authToggle').onclick=()=>setAuthMode(authMode==='login'?'signup':'login');
+document.getElementById('authSubmit').onclick=async()=>{
+  const email=document.getElementById('authEmail').value.trim();
+  const password=document.getElementById('authPassword').value;
+  const name=document.getElementById('authName').value.trim();
+  if(!email||!password)return setAuthMessage('メールアドレスとパスワードを入力してください。',true);
+  if(authMode==='signup'&&!name)return setAuthMessage('表示名を入力してください。',true);
+  const btn=document.getElementById('authSubmit');btn.disabled=true;
+  setAuthMessage('認証しています…');
+  try{
+    if(authMode==='signup'){
+      const cred=await createUserWithEmailAndPassword(auth,email,password);
+      await updateProfile(cred.user,{displayName:name});
+      showUid(cred.user);
+      setAuthMessage('アカウントを作成しました。UIDを控えてください。続いてFirestoreのアクセス許可設定が必要です。');
+    }else{
+      await signInWithEmailAndPassword(auth,email,password);
+      setAuthMessage('ログインしました。共有データを読み込んでいます…');
+    }
+  }catch(e){setAuthMessage(friendlyError(e),true);}
+  finally{btn.disabled=false;}
+};
+document.getElementById('copyUid').onclick=async()=>{
+  const uid=document.getElementById('authUid').textContent;
+  try{await navigator.clipboard.writeText(uid);setAuthMessage('UIDをコピーしました。');}
+  catch(e){setAuthMessage('UIDを選択してコピーしてください。');}
+};
+document.getElementById('logoutBtn').onclick=async()=>{if(confirm('ログアウトしますか？'))await signOut(auth)};
+document.getElementById('authPassword').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('authSubmit').click()});
+
+function persistLocal(){localStorage.setItem(KEY,JSON.stringify(data));}
+function save(){
+  persistLocal();
+  render();
+  if(currentUser&&cloudReady&&!applyingRemote){
+    const payload=JSON.parse(JSON.stringify(data));
+    saveQueue=saveQueue.then(()=>setDoc(FAMILY_DOC,{data:payload,updatedAt:new Date().toISOString(),updatedBy:currentUser.uid}))
+      .catch(e=>{console.error(e);setAuthMessage('クラウドへの保存に失敗しました。通信状態とFirestoreルールを確認してください。',true);});
+  }
+}
+async function initializeSharedData(user){
+  currentUser=user;cloudReady=false;showAuth();showUid(user);
+  setAuthMessage('ログイン済みです。共有データを確認しています…');
+  if(unsubscribeCloud){unsubscribeCloud();unsubscribeCloud=null;}
+  try{
+    await runTransaction(db,async transaction=>{
+      const snap=await transaction.get(FAMILY_DOC);
+      if(!snap.exists()){
+        let local;
+        try{local=JSON.parse(localStorage.getItem(KEY))||defaults()}catch(e){local=defaults()}
+        transaction.set(FAMILY_DOC,{data:local,updatedAt:new Date().toISOString(),updatedBy:user.uid});
+      }
+    });
+    const snap=await getDoc(FAMILY_DOC);
+    if(!snap.exists())throw new Error('共有データが見つかりません。');
+    data=snap.data().data||defaults();
+    persistLocal();
+    cloudReady=true;
+    render();showApp();
+    setAuthMessage('共有データに接続しました。');
+    unsubscribeCloud=onSnapshot(FAMILY_DOC,s=>{
+      if(!s.exists()||!s.data()?.data)return;
+      applyingRemote=true;
+      data=s.data().data;
+      persistLocal();render();
+      applyingRemote=false;
+    },e=>{
+      cloudReady=false;showAuth();showUid(user);
+      setAuthMessage('Firestoreの接続が拒否されました。UIDをFirestoreルールに登録し、ルールを公開した後、再読み込みしてください。\n'+friendlyError(e),true);
+    });
+  }catch(e){
+    cloudReady=false;showAuth();showUid(user);
+    setAuthMessage('ログインはできましたが、Firestoreの共有データに接続できません。\n親2人のUIDをFirestoreルールに登録する必要があります。\n\n'+friendlyError(e),true);
+  }
+}
+onAuthStateChanged(auth,user=>{
+  if(user){initializeSharedData(user);}
+  else{
+    currentUser=null;cloudReady=false;
+    if(unsubscribeCloud){unsubscribeCloud();unsubscribeCloud=null;}
+    showAuth();setAuthMode('login');
+  }
+});
+
 function fmt(h){let mins=Math.round(h*60);return `${Math.floor(mins/60)}時間${String(mins%60).padStart(2,'0')}分`}
 function options(el,includeAll=false){el.innerHTML='';data.children.forEach((n,i)=>el.add(new Option(n,String(i))))}
 function hourOptions(el){el.innerHTML='';for(let n=1;n<=32;n++){let h=n*.25;el.add(new Option(`${h.toFixed(2).replace(/0+$/,'').replace(/\.$/,'')}時間（${Math.round(h*60)}分）`,h.toFixed(2)))}}
@@ -157,6 +334,5 @@ document.getElementById('importBtn').onclick=()=>document.getElementById('import
 document.getElementById('importFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!d.children||!d.chores||!d.transactions)throw 0;if(confirm('現在のデータをバックアップの内容で置き換えますか？')){data=d;save();alert('復元しました')}}catch(_){alert('バックアップファイルを読み込めませんでした')}e.target.value=''};
 document.getElementById('resetBtn').onclick=()=>{if(confirm('すべての記録と設定を削除します。この操作は元に戻せません。')){data=defaults();save();alert('初期化しました')}};
 render();
-if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./service-worker.js').catch(()=>{});
 </script>
 </body></html>
